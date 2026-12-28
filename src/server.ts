@@ -1,19 +1,18 @@
-import express, { Request, Response } from "express";
+import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import mongoose from "mongoose";
+import connectDB from "./config/db";
+import authRoutes from "./routes/authRoutes";
 
 dotenv.config();
 
 const app = express();
-
 const PORT = process.env.PORT || 5000;
-
-const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:3000";
 
 app.use(
   cors({
-    origin: CLIENT_URL.split(","),
+    origin: (process.env.CLIENT_URL || "http://localhost:3000").split(","),
     credentials: true,
   })
 );
@@ -21,35 +20,26 @@ app.use(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Basic API route
-app.get("/", (_req: Request, res: Response) => {
-  res.status(200).json({
+app.get("/", (_req, res) => {
+  res.json({
     success: true,
     message: "Welcome to PixelMart API!",
-    status: "Server is running",
   });
 });
 
-// Health check route
-app.get("/api/health", (_req: Request, res: Response) => {
-  res.status(200).json({
+app.get("/api/health", (_req, res) => {
+  res.json({
     success: true,
     message: "PixelMart server is healthy",
-    database:
-      mongoose.connection.readyState === 1 ? "Connected" : "Not connected",
-    timestamp: new Date().toISOString(),
+    database: mongoose.connection.readyState === 1 ? "Connected" : "Disconnected",
   });
 });
 
-// Start server
+app.use("/api/auth", authRoutes);
+
 const startServer = async () => {
   try {
-    if (process.env.MONGODB_URI) {
-      await mongoose.connect(process.env.MONGODB_URI);
-      console.log("MongoDB connected successfully");
-    } else {
-      console.warn("MONGODB_URI is not configured yet");
-    }
+    await connectDB();
 
     app.listen(PORT, () => {
       console.log(`PixelMart server running on port ${PORT}`);
