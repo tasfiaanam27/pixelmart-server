@@ -20,7 +20,7 @@ if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
 }
 
 const mongoClient = new MongoClient(mongoUri);
-const database = mongoClient.db("pixelmart");
+export const database = mongoClient.db("pixelmart");
 
 const isProduction = process.env.NODE_ENV === "production";
 

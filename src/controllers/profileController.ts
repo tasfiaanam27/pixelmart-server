@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import mongoose from "mongoose";
+import { database } from "../lib/auth.js";
 
 interface UserRecord {
   _id: string;
@@ -10,20 +10,25 @@ interface UserRecord {
   bio?: string;
   role?: string;
   banned?: boolean;
+  updatedAt?: Date;
 }
 
 const getUsersCollection = () => {
-  const db = mongoose.connection.db;
-
-  if (!db) {
-    throw new Error("Database connection is not available.");
-  }
-
-  return db.collection<UserRecord>("user");
+  return database.collection<UserRecord>("user");
 };
 
 const isBuyer = (req: Request): boolean =>
   req.user?.role?.toLowerCase() === "buyer";
+
+const formatProfile = (user: UserRecord, fallbackRole?: string) => ({
+  name: user.name || "",
+  email: user.email || "",
+  image: user.image || "",
+  phone: user.phone || "",
+  bio: user.bio || "",
+  role: user.role || fallbackRole || "buyer",
+  status: user.banned ? "Blocked" : "Active",
+});
 
 export const getMyProfile = async (
   req: Request,
@@ -53,18 +58,11 @@ export const getMyProfile = async (
     res.status(200).json({
       success: true,
       message: "Profile retrieved successfully.",
-      data: {
-        name: user.name || "",
-        email: user.email || "",
-        image: user.image || "",
-        phone: user.phone || "",
-        bio: user.bio || "",
-        role: user.role || req.user.role,
-        status: user.banned ? "Blocked" : "Active",
-      },
+      data: formatProfile(user, req.user.role),
     });
   } catch (error) {
     console.error("Get profile error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to retrieve profile.",
@@ -117,6 +115,7 @@ export const updateMyProfile = async (
     if (image) {
       try {
         const parsed = new URL(image);
+
         if (!["http:", "https:"].includes(parsed.protocol)) {
           throw new Error("Invalid image URL");
         }
@@ -131,7 +130,7 @@ export const updateMyProfile = async (
 
     const users = getUsersCollection();
 
-    const result = await users.findOneAndUpdate(
+    const user = await users.findOneAndUpdate(
       { _id: req.user.id },
       {
         $set: {
@@ -145,7 +144,7 @@ export const updateMyProfile = async (
       { returnDocument: "after" }
     );
 
-    if (!result) {
+    if (!user) {
       res.status(404).json({
         success: false,
         message: "User profile not found.",
@@ -153,26 +152,18 @@ export const updateMyProfile = async (
       return;
     }
 
-    const user = result;
-
     res.status(200).json({
       success: true,
       message: "Profile updated successfully.",
-      data: {
-        name: user.name || "",
-        email: user.email || "",
-        image: user.image || "",
-        phone: user.phone || "",
-        bio: user.bio || "",
-        role: user.role || req.user.role,
-        status: user.banned ? "Blocked" : "Active",
-      },
+      data: formatProfile(user, req.user.role),
     });
   } catch (error) {
     console.error("Update profile error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to update profile.",
     });
   }
 };
+
