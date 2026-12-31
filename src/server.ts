@@ -27,6 +27,9 @@ async function startServer() {
 
   const app = express();
   const PORT = process.env.PORT || 5000;
+  const { profileRoutes } = await import("./routes/profileRoutes.js");
+
+  app.use("/api/profile", profileRoutes);
 
   // CORS configuration
   app.use(
