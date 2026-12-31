@@ -8,21 +8,27 @@ const mongoUri = process.env.MONGODB_URI;
 const authSecret = process.env.BETTER_AUTH_SECRET;
 
 if (!mongoUri) {
-  throw new Error("MONGODB_URI is missing from the environment variables.");
+  throw new Error("MONGODB_URI is missing from environment variables.");
 }
 
 if (!authSecret) {
-  throw new Error("BETTER_AUTH_SECRET is missing from the environment variables.");
+  throw new Error("BETTER_AUTH_SECRET is missing from environment variables.");
+}
+
+if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+  throw new Error("Google OAuth credentials are missing from environment variables.");
 }
 
 const mongoClient = new MongoClient(mongoUri);
 const database = mongoClient.db("pixelmart");
 
 export const auth = betterAuth({
+  // MongoDB database
   database: mongodbAdapter(database, {
     client: mongoClient,
   }),
 
+  // Better Auth configuration
   secret: authSecret,
 
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:5000",
@@ -34,12 +40,30 @@ export const auth = betterAuth({
     process.env.CLIENT_URL || "http://localhost:3000",
   ],
 
+  // Email and password authentication
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 8,
+    minPasswordLength: 6,
     maxPasswordLength: 128,
   },
 
+  // Google authentication
+  socialProviders: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    },
+  },
+
+  // Allow verified Google accounts to link with existing accounts
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ["google"],
+    },
+  },
+
+  // Role-based access control
   plugins: [
     admin({
       ac,
@@ -49,6 +73,7 @@ export const auth = betterAuth({
     }),
   ],
 
+  // Session configuration
   session: {
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,

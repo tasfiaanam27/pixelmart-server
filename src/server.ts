@@ -7,10 +7,16 @@ async function startServer() {
   const express = (await import("express")).default;
   const cors = (await import("cors")).default;
   const mongoose = (await import("mongoose")).default;
+
   const { toNodeHandler } = await import("better-auth/node");
   const { auth } = await import("./lib/auth.js");
+
   const { authenticate, authorize } = await import(
     "./middleware/authMiddleware.js"
+  );
+
+  const { sellerApplicationRoutes } = await import(
+    "./routes/sellerApplicationRoutes.js"
   );
 
   const app = express();
@@ -28,11 +34,14 @@ async function startServer() {
   // Better Auth
   app.all("/api/auth/{*any}", toNodeHandler(auth));
 
-  // Body parsers
+  // Body parsing
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // Authentication test: any logged-in user
+  // Seller application routes
+  app.use("/api", sellerApplicationRoutes);
+
+  // Protected test route
   app.get("/api/test/protected", authenticate, (req, res) => {
     res.json({
       success: true,
@@ -41,7 +50,7 @@ async function startServer() {
     });
   });
 
-  // Admin only
+  // Admin test route
   app.get(
     "/api/test/admin",
     authenticate,
@@ -55,7 +64,7 @@ async function startServer() {
     }
   );
 
-  // Seller only
+  // Seller test route
   app.get(
     "/api/test/seller",
     authenticate,
@@ -69,7 +78,7 @@ async function startServer() {
     }
   );
 
-  // Buyer only
+  // Buyer test route
   app.get(
     "/api/test/buyer",
     authenticate,
@@ -83,7 +92,7 @@ async function startServer() {
     }
   );
 
-  // Welcome route
+  // Root route
   app.get("/", (_req, res) => {
     res.json({
       success: true,
@@ -116,5 +125,3 @@ async function startServer() {
 }
 
 startServer();
-
-
