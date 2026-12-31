@@ -4,6 +4,7 @@ import connectDB from "./config/db.js";
 dotenv.config();
 
 async function startServer() {
+  // Load modules after dotenv so environment variables are available.
   const express = (await import("express")).default;
   const cors = (await import("cors")).default;
   const mongoose = (await import("mongoose")).default;
@@ -11,17 +12,25 @@ async function startServer() {
   const { toNodeHandler } = await import("better-auth/node");
   const { auth } = await import("./lib/auth.js");
 
+  // Middleware
   const { authenticate, authorize } = await import(
     "./middleware/authMiddleware.js"
   );
 
+  // Existing seller application routes
   const { sellerApplicationRoutes } = await import(
     "./routes/sellerApplicationRoutes.js"
   );
 
+  // Homepage and marketplace routes
+  const { homeRoutes } = await import("./routes/homeRoutes.js");
+  const { productRoutes } = await import("./routes/productRoutes.js");
+  const { reviewRoutes } = await import("./routes/reviewRoutes.js");
+
   const app = express();
   const PORT = process.env.PORT || 5000;
 
+  // CORS configuration
   app.use(
     cors({
       origin: (
@@ -31,17 +40,22 @@ async function startServer() {
     })
   );
 
-  // Better Auth
+  // Better Auth handler
   app.all("/api/auth/{*any}", toNodeHandler(auth));
 
-  // Body parsing
+  // Request body parsing
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // Seller application routes
+  // Existing seller application routes
   app.use("/api", sellerApplicationRoutes);
 
-  // Protected test route
+  // Homepage and marketplace routes
+  app.use("/api/home", homeRoutes);
+  app.use("/api/products", productRoutes);
+  app.use("/api/reviews", reviewRoutes);
+
+  // Protected authentication test endpoint
   app.get("/api/test/protected", authenticate, (req, res) => {
     res.json({
       success: true,
@@ -50,7 +64,7 @@ async function startServer() {
     });
   });
 
-  // Admin test route
+  // Admin authorization test endpoint
   app.get(
     "/api/test/admin",
     authenticate,
@@ -64,7 +78,7 @@ async function startServer() {
     }
   );
 
-  // Seller test route
+  // Seller authorization test endpoint
   app.get(
     "/api/test/seller",
     authenticate,
@@ -78,7 +92,7 @@ async function startServer() {
     }
   );
 
-  // Buyer test route
+  // Buyer authorization test endpoint
   app.get(
     "/api/test/buyer",
     authenticate,
@@ -92,7 +106,7 @@ async function startServer() {
     }
   );
 
-  // Root route
+  // API welcome endpoint
   app.get("/", (_req, res) => {
     res.json({
       success: true,
@@ -100,7 +114,7 @@ async function startServer() {
     });
   });
 
-  // Health check
+  // Health check endpoint
   app.get("/api/health", (_req, res) => {
     res.json({
       success: true,
@@ -112,6 +126,7 @@ async function startServer() {
     });
   });
 
+  // Connect to MongoDB and start server
   try {
     await connectDB();
 
