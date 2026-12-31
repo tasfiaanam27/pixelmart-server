@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import Product from "../models/Product.js";
 
-interface UserRecord {
+interface BetterAuthUser {
   _id: string;
   name?: string;
   email?: string;
@@ -10,141 +10,311 @@ interface UserRecord {
   role?: string;
 }
 
-interface ProductWithSeller {
-  [key: string]: any;
-  sellerId: string;
-}
+const getQueryString = (value: unknown): string => {
+  return typeof value === "string" ? value.trim() : "";
+};
 
-const getUsersCollection = () => {
+const getPositiveNumber = (
+  value: unknown,
+  fallback: number
+): number => {
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : fallback;
+};
+
+const getOptionalNumber = (
+  value: unknown
+): number | undefined => {
+  if (typeof value !== "string" || value.trim() === "") {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+const escapeRegex = (value: string): string => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+/**
+ * Attach Better Auth seller information to products.
+ */
+const attachSellerDetails = async (products: any[]) => {
+  if (products.length === 0) {
+    return [];
+  }
+
   const db = mongoose.connection.db;
 
   if (!db) {
     throw new Error("Database connection is not available.");
   }
 
-  return db.collection<UserRecord>("user");
-};
-
-const attachSellerDetails = async (products: ProductWithSeller[]) => {
-  if (products.length === 0) {
-    return [];
-  }
-
   const sellerIds = [
-    ...new Set(products.map((product) => product.sellerId).filter(Boolean)),
+    ...new Set(
+      products
+        .map((product) => String(product.sellerId))
+        .filter(Boolean)
+    ),
   ];
 
-  const users = sellerIds.length
-    ? await getUsersCollection()
-        .find({
-          _id: { $in: sellerIds },
-          role: "seller",
-        })
-        .toArray()
-    : [];
+  const usersCollection =
+    db.collection<BetterAuthUser>("user");
+
+  const sellers = await usersCollection
+    .find({
+      _id: { $in: sellerIds },
+    })
+    .project({
+      _id: 1,
+      name: 1,
+      image: 1,
+    })
+    .toArray();
 
   const sellerMap = new Map(
-    users.map((user) => [
-      user._id,
+    sellers.map((seller) => [
+      String(seller._id),
       {
-        id: user._id,
-        name: user.name || "PixelMart Seller",
-        image: user.image || "",
+        id: String(seller._id),
+        name: seller.name || "PixelMart Seller",
+        image: seller.image || "",
       },
     ])
   );
 
   return products.map((product) => ({
     ...product,
-    seller: sellerMap.get(product.sellerId) || {
-      id: product.sellerId,
-      name: "PixelMart Seller",
-      image: "",
-    },
+    _id: String(product._id),
+    seller:
+      sellerMap.get(String(product.sellerId)) || {
+        id: String(product.sellerId),
+        name: "PixelMart Seller",
+        image: "",
+      },
   }));
 };
 
 /**
  * GET /api/products
- * Public product listing with search, filters, sorting and pagination.
+ *
+ * Public product listing.
+ *
+ * Supports:
+ * - Search by product name, description and tags
+ * - Category filtering
+ * - Minimum and maximum price
+ * - Minimum rating
+ * - File type filtering
+ * - Price low to high
+ * - Price high to low
+ * - Recently added
+ * - Best selling / most popular
+ * - Pagination
+ *
+ * Only approved products are returned.
  */
 export const getProducts = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    const page = Math.max(Number(req.query.page) || 1, 1);
-    const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 50);
-    const skip = (page - 1) * limit;
+    const search = getQueryString(req.query.q);
+    const category = getQueryString(req.query.category);
+    const fileType = getQueryString(req.query.fileType);
 
+    const sortOption =
+      getQueryString(req.query.sort) || "newest";
+
+    const minPrice = getOptionalNumber(req.query.minPrice);
+    const maxPrice = getOptionalNumber(req.query.maxPrice);
+    const minRating = getOptionalNumber(req.query.minRating);
+
+    const page = Math.max(
+      1,
+      Math.floor(getPositiveNumber(req.query.page, 1))
+    );
+
+    const limit = Math.min(
+      48,
+      Math.max(
+        1,
+        Math.floor(getPositiveNumber(req.query.limit, 12))
+      )
+    );
+
+    // Validate price range.
+    if (
+      minPrice !== undefined &&
+      maxPrice !== undefined &&
+      minPrice > maxPrice
+    ) {
+      res.status(400).json({
+        success: false,
+        message:
+          "Minimum price cannot be greater than maximum price.",
+      });
+      return;
+    }
+
+    // Validate rating.
+    if (
+      minRating !== undefined &&
+      (minRating < 0 || minRating > 5)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Rating must be between 0 and 5.",
+      });
+      return;
+    }
+
+    // Public users can only see approved products.
     const filter: Record<string, any> = {
       status: "approved",
     };
 
-    const search = String(req.query.q || req.query.search || "").trim();
-    const category = String(req.query.category || "").trim();
-    const software = String(req.query.software || "").trim();
-    const assetType = String(req.query.assetType || "").trim();
-
+    // Search product name, description and tags.
     if (search) {
+      const searchRegex = new RegExp(
+        escapeRegex(search),
+        "i"
+      );
+
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
-        { category: { $regex: search, $options: "i" } },
-        { tags: { $regex: search, $options: "i" } },
-        { software: { $regex: search, $options: "i" } },
-        { assetType: { $regex: search, $options: "i" } },
+        { name: searchRegex },
+        { description: searchRegex },
+        { tags: searchRegex },
       ];
     }
 
+    // Category filter.
     if (category) {
       filter.category = category;
     }
 
-    if (software) {
-      filter.software = software;
+    // Price range filter.
+    if (
+      minPrice !== undefined ||
+      maxPrice !== undefined
+    ) {
+      const priceFilter: Record<string, number> = {};
+
+      if (minPrice !== undefined) {
+        priceFilter.$gte = minPrice;
+      }
+
+      if (maxPrice !== undefined) {
+        priceFilter.$lte = maxPrice;
+      }
+
+      filter.price = priceFilter;
     }
 
-    if (assetType) {
-      filter.assetType = assetType;
+    // Minimum rating filter.
+    if (minRating !== undefined) {
+      filter.averageRating = {
+        $gte: minRating,
+      };
     }
 
-    const sortOption = String(req.query.sort || "newest");
+    // File type filter maps to the Product model's assetType.
+    if (fileType) {
+      filter.assetType = fileType;
+    }
 
-    const sortOptions: Record<string, Record<string, 1 | -1>> = {
-      newest: { publishedAt: -1, createdAt: -1 },
-      popular: { totalSales: -1, createdAt: -1 },
-      "price-low": { price: 1 },
-      "price-high": { price: -1 },
-      rating: { averageRating: -1, reviewCount: -1 },
-    };
+    // Sorting options.
+    let sort: Record<string, 1 | -1>;
 
-    const sort = sortOptions[sortOption] || sortOptions.newest;
+    switch (sortOption) {
+      case "price_asc":
+        sort = {
+          price: 1,
+          createdAt: -1,
+        };
+        break;
 
-    const [productsRaw, total] = await Promise.all([
+      case "price_desc":
+        sort = {
+          price: -1,
+          createdAt: -1,
+        };
+        break;
+
+      case "best-selling":
+        sort = {
+          totalSales: -1,
+          createdAt: -1,
+        };
+        break;
+
+      case "newest":
+      default:
+        sort = {
+          createdAt: -1,
+        };
+        break;
+    }
+
+    // Fetch products, total count and available filter options.
+    const [
+      products,
+      total,
+      categories,
+      fileTypes,
+    ] = await Promise.all([
       Product.find(filter)
         .sort(sort)
-        .skip(skip)
+        .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
+
       Product.countDocuments(filter),
+
+      Product.distinct("category", {
+        status: "approved",
+      }),
+
+      Product.distinct("assetType", {
+        status: "approved",
+      }),
     ]);
 
-    const products = await attachSellerDetails(
-      productsRaw as unknown as ProductWithSeller[]
-    );
+    // Attach seller details.
+    const productsWithSellers =
+      await attachSellerDetails(products);
 
     res.status(200).json({
       success: true,
-      message: "Products retrieved successfully.",
-      data: products,
+
+      data: productsWithSellers,
+
       pagination: {
         page,
         limit,
         total,
         totalPages: Math.ceil(total / limit),
-        hasNextPage: page * limit < total,
-        hasPreviousPage: page > 1,
+      },
+
+      filters: {
+        categories: categories
+          .filter(
+            (item): item is string =>
+              typeof item === "string"
+          )
+          .sort((a, b) => a.localeCompare(b)),
+
+        fileTypes: fileTypes
+          .filter(
+            (item): item is string =>
+              typeof item === "string"
+          )
+          .sort((a, b) => a.localeCompare(b)),
       },
     });
   } catch (error) {
@@ -152,23 +322,27 @@ export const getProducts = async (
 
     res.status(500).json({
       success: false,
-      message: "Failed to retrieve products.",
+      message: "Unable to load products.",
     });
   }
 };
 
 /**
  * GET /api/products/:id
- * Public details for one approved product.
+ *
+ * Public product details.
+ * Only approved products can be viewed publicly.
  */
 export const getProductById = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    const productId = String(req.params.id || "");
+    // Convert Express route parameter to a string.
+    // This fixes the string | string[] TypeScript error.
+    const id = String(req.params.id ?? "");
 
-    if (!mongoose.Types.ObjectId.isValid(productId)) {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid product ID.",
@@ -176,12 +350,12 @@ export const getProductById = async (
       return;
     }
 
-    const productRaw = await Product.findOne({
-      _id: productId,
+    const product = await Product.findOne({
+      _id: id,
       status: "approved",
     }).lean();
 
-    if (!productRaw) {
+    if (!product) {
       res.status(404).json({
         success: false,
         message: "Product not found.",
@@ -189,22 +363,19 @@ export const getProductById = async (
       return;
     }
 
-    const [product] = await attachSellerDetails([
-      productRaw as unknown as ProductWithSeller,
-    ]);
+    const [productWithSeller] =
+      await attachSellerDetails([product]);
 
     res.status(200).json({
       success: true,
-      message: "Product retrieved successfully.",
-      data: product,
+      data: productWithSeller,
     });
   } catch (error) {
     console.error("Get product details error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to retrieve product details.",
+      message: "Unable to load product details.",
     });
   }
 };
-
