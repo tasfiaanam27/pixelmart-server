@@ -1,15 +1,14 @@
-
 import dotenv from "dotenv";
+import connectDB from "./config/db.js";
 
 dotenv.config();
 
 async function startServer() {
-  // Import application modules only after environment variables load.
+  // Load environment-dependent modules after dotenv.config().
   const express = (await import("express")).default;
   const cors = (await import("cors")).default;
   const mongoose = (await import("mongoose")).default;
   const { toNodeHandler } = await import("better-auth/node");
-  const { default: connectDB } = await import("./config/db.js");
   const { auth } = await import("./lib/auth.js");
 
   const app = express();
@@ -24,7 +23,6 @@ async function startServer() {
     })
   );
 
-  // Better Auth must be mounted before express.json().
   app.all("/api/auth/{*any}", toNodeHandler(auth));
 
   app.use(express.json());
@@ -61,3 +59,4 @@ async function startServer() {
 }
 
 startServer();
+

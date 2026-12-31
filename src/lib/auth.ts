@@ -1,31 +1,22 @@
-
 import { betterAuth } from "better-auth";
 import { MongoClient } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { admin } from "better-auth/plugins";
-import { createAccessControl } from "better-auth/plugins/access";
-import {
-  defaultStatements,
-  adminAc,
-} from "better-auth/plugins/admin/access";
+import { ac, roles } from "./permissions.js";
 
 const mongoUri = process.env.MONGODB_URI;
 const authSecret = process.env.BETTER_AUTH_SECRET;
 
-if (!mongoUri) throw new Error("MONGODB_URI is missing");
-if (!authSecret) throw new Error("BETTER_AUTH_SECRET is missing");
+if (!mongoUri) {
+  throw new Error("MONGODB_URI is missing from the environment variables.");
+}
+
+if (!authSecret) {
+  throw new Error("BETTER_AUTH_SECRET is missing from the environment variables.");
+}
 
 const mongoClient = new MongoClient(mongoUri);
 const database = mongoClient.db("pixelmart");
-
-const ac = createAccessControl(defaultStatements);
-
-const adminRole = ac.newRole({
-  ...adminAc.statements,
-});
-
-const buyerRole = ac.newRole({});
-const sellerRole = ac.newRole({});
 
 export const auth = betterAuth({
   database: mongodbAdapter(database, {
@@ -33,7 +24,9 @@ export const auth = betterAuth({
   }),
 
   secret: authSecret,
+
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:5000",
+
   basePath: "/api/auth",
 
   trustedOrigins: [
@@ -43,18 +36,14 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 6,
+    minPasswordLength: 8,
     maxPasswordLength: 128,
   },
 
   plugins: [
     admin({
       ac,
-      roles: {
-        admin: adminRole,
-        buyer: buyerRole,
-        seller: sellerRole,
-      },
+      roles,
       defaultRole: "buyer",
       adminRoles: ["admin"],
     }),
