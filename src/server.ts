@@ -4,28 +4,26 @@ import connectDB from "./config/db.js";
 dotenv.config();
 
 async function startServer() {
-  // Load modules after dotenv so environment variables are available.
   const express = (await import("express")).default;
   const cors = (await import("cors")).default;
-  const mongoose = (await import("mongoose")).default;
 
   const { toNodeHandler } = await import("better-auth/node");
   const { auth } = await import("./lib/auth.js");
 
-  // Middleware
   const { authenticate, authorize } = await import(
     "./middleware/authMiddleware.js"
   );
 
-  // Existing seller application routes
   const { sellerApplicationRoutes } = await import(
     "./routes/sellerApplicationRoutes.js"
   );
-
-  // Homepage and marketplace routes
   const { homeRoutes } = await import("./routes/homeRoutes.js");
   const { productRoutes } = await import("./routes/productRoutes.js");
   const { reviewRoutes } = await import("./routes/reviewRoutes.js");
+  const { orderRoutes } = await import("./routes/orderRoutes.js");
+  const { stripeWebhookRoutes } = await import(
+    "./routes/stripeWebhookRoutes.js"
+  );
 
   const app = express();
   const PORT = process.env.PORT || 5000;
@@ -33,29 +31,34 @@ async function startServer() {
   // CORS configuration
   app.use(
     cors({
-      origin: (
-        process.env.CLIENT_URL || "http://localhost:3000"
-      ).split(","),
+      origin: (process.env.CLIENT_URL || "http://localhost:3000").split(","),
       credentials: true,
     })
   );
 
-  // Better Auth handler
+  // Better Auth routes
   app.all("/api/auth/{*any}", toNodeHandler(auth));
 
-  // Request body parsing
+  // Stripe webhook must receive the raw request body.
+  // Keep this BEFORE express.json().
+  app.use(
+    "/api/stripe/webhook",
+    express.raw({ type: "application/json" }),
+    stripeWebhookRoutes
+  );
+
+  // Request body parsers
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // Existing seller application routes
+  // Application routes
   app.use("/api", sellerApplicationRoutes);
-
-  // Homepage and marketplace routes
   app.use("/api/home", homeRoutes);
   app.use("/api/products", productRoutes);
   app.use("/api/reviews", reviewRoutes);
+  app.use("/api/orders", orderRoutes);
 
-  // Protected authentication test endpoint
+  // Protected route test
   app.get("/api/test/protected", authenticate, (req, res) => {
     res.json({
       success: true,
@@ -64,7 +67,7 @@ async function startServer() {
     });
   });
 
-  // Admin authorization test endpoint
+  // Admin route test
   app.get(
     "/api/test/admin",
     authenticate,
@@ -78,7 +81,7 @@ async function startServer() {
     }
   );
 
-  // Seller authorization test endpoint
+  // Seller route test
   app.get(
     "/api/test/seller",
     authenticate,
@@ -92,7 +95,7 @@ async function startServer() {
     }
   );
 
-  // Buyer authorization test endpoint
+  // Buyer route test
   app.get(
     "/api/test/buyer",
     authenticate,
@@ -106,35 +109,28 @@ async function startServer() {
     }
   );
 
-  // API welcome endpoint
+  // Root route
   app.get("/", (_req, res) => {
-    res.json({
-      success: true,
-      message: "Welcome to PixelMart API!",
-    });
+    res.send("PixelMart API is running.");
   });
 
-  // Health check endpoint
+  // Health check
   app.get("/api/health", (_req, res) => {
     res.json({
       success: true,
-      message: "PixelMart server is healthy",
-      database:
-        mongoose.connection.readyState === 1
-          ? "Connected"
-          : "Disconnected",
+      message: "PixelMart server is healthy.",
     });
   });
 
-  // Connect to MongoDB and start server
+  // Connect database and start server
   try {
     await connectDB();
 
     app.listen(PORT, () => {
-      console.log(`PixelMart server running on port ${PORT}`);
+      console.log(`PixelMart server is running on port ${PORT}`);
     });
   } catch (error) {
-    console.error("Failed to start server:", error);
+    console.error("Failed to start PixelMart server:", error);
     process.exit(1);
   }
 }
