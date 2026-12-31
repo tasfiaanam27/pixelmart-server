@@ -1,8 +1,9 @@
 import type { Request, Response } from "express";
+import { ObjectId, type Document } from "mongodb";
 import { database } from "../lib/auth.js";
 
-interface UserRecord {
-  _id: string;
+interface UserRecord extends Document {
+  _id: string | ObjectId;
   name?: string;
   email?: string;
   image?: string;
@@ -13,12 +14,26 @@ interface UserRecord {
   updatedAt?: Date;
 }
 
-const getUsersCollection = () => {
-  return database.collection<UserRecord>("user");
-};
+const getUsersCollection = () =>
+  database.collection<UserRecord>("user");
 
 const isBuyer = (req: Request): boolean =>
   req.user?.role?.toLowerCase() === "buyer";
+
+// Support both string IDs and MongoDB ObjectIds.
+const getUserIdQuery = (id: string) => {
+  const ids: (string | ObjectId)[] = [id];
+
+  if (ObjectId.isValid(id)) {
+    const objectId = new ObjectId(id);
+
+    if (objectId.toString() === id) {
+      ids.push(objectId);
+    }
+  }
+
+  return { _id: { $in: ids } };
+};
 
 const formatProfile = (user: UserRecord, fallbackRole?: string) => ({
   name: user.name || "",
@@ -43,11 +58,17 @@ export const getMyProfile = async (
       return;
     }
 
-    const user = await getUsersCollection().findOne({
-      _id: req.user.id,
-    });
+    const user = await getUsersCollection().findOne(
+      getUserIdQuery(req.user.id)
+    );
 
     if (!user) {
+      console.error("Profile not found:", {
+        userId: req.user.id,
+        database: database.databaseName,
+        collection: "user",
+      });
+
       res.status(404).json({
         success: false,
         message: "User profile not found.",
@@ -128,10 +149,8 @@ export const updateMyProfile = async (
       }
     }
 
-    const users = getUsersCollection();
-
-    const user = await users.findOneAndUpdate(
-      { _id: req.user.id },
+    const user = await getUsersCollection().findOneAndUpdate(
+      getUserIdQuery(req.user.id),
       {
         $set: {
           name,
@@ -166,4 +185,3 @@ export const updateMyProfile = async (
     });
   }
 };
-
