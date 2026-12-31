@@ -27,17 +27,20 @@ async function startServer() {
 
   const app = express();
   const PORT = process.env.PORT || 5000;
-  const { profileRoutes } = await import("./routes/profileRoutes.js");
-
-  app.use("/api/profile", profileRoutes);
 
   // CORS configuration
   app.use(
     cors({
-      origin: (process.env.CLIENT_URL || "http://localhost:3000").split(","),
+      origin: (process.env.CLIENT_URL || "http://localhost:3000")
+        .split(",")
+        .map((origin) => origin.trim()),
       credentials: true,
     })
   );
+
+  // Profile routes
+  const { profileRoutes } = await import("./routes/profileRoutes.js");
+  app.use("/api/profile", profileRoutes);
 
   // Better Auth routes
   app.all("/api/auth/{*any}", toNodeHandler(auth));

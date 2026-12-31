@@ -22,6 +22,8 @@ if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
 const mongoClient = new MongoClient(mongoUri);
 const database = mongoClient.db("pixelmart");
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const auth = betterAuth({
   // MongoDB database
   database: mongodbAdapter(database, {
@@ -34,6 +36,15 @@ export const auth = betterAuth({
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:5000",
 
   basePath: "/api/auth",
+
+  // Cross-origin production cookie configuration
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: isProduction ? "none" : "lax",
+      secure: isProduction,
+      httpOnly: true,
+    },
+  },
 
   trustedOrigins: [
     "http://localhost:3000",
