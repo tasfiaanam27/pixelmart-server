@@ -1,7 +1,7 @@
-
 import type { Request, Response, NextFunction } from "express";
 import { fromNodeHeaders } from "better-auth/node";
-import { auth } from "../lib/auth.js";
+import { ObjectId } from "mongodb";
+import { auth, database } from "../lib/auth.js";
 
 export interface AuthenticatedUser {
   id: string;
@@ -22,6 +22,29 @@ declare global {
   }
 }
 
+function userIdQuery(id: string) {
+  const conditions: Record<string, unknown>[] = [
+    { _id: id },
+    { id },
+  ];
+
+  if (ObjectId.isValid(id)) {
+    conditions.push({ _id: new ObjectId(id) });
+  }
+
+  return { $or: conditions };
+}
+
+function isCurrentlyBlocked(user: any): boolean {
+  if (!user?.banned) return false;
+
+  if (!user.banExpires) return true;
+
+  const expiry = new Date(user.banExpires).getTime();
+
+  return !Number.isNaN(expiry) && expiry > Date.now();
+}
+
 export const authenticate = async (
   req: Request,
   res: Response,
@@ -40,8 +63,25 @@ export const authenticate = async (
       return;
     }
 
+    const userId = sessionData.user.id;
+
+    // Always check the latest account status in MongoDB.
+    const userRecord = await database
+      .collection("user")
+      .findOne(userIdQuery(userId));
+
+    if (userRecord && isCurrentlyBlocked(userRecord)) {
+      res.status(403).json({
+        success: false,
+        code: "ACCOUNT_BLOCKED",
+        message:
+          "Your account has been blocked. Please contact PixelMart support.",
+      });
+      return;
+    }
+
     req.user = {
-      id: sessionData.user.id,
+      id: userId,
       email: sessionData.user.email,
       name: sessionData.user.name,
       role: sessionData.user.role || "buyer",

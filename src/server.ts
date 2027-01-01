@@ -49,7 +49,7 @@ async function startServer() {
 
   // Request body parsers.
   // Stripe webhook below receives raw body before JSON parsing.
-  
+
 
   // Public uploaded files, if used by existing features.
   app.use(
@@ -89,6 +89,35 @@ async function startServer() {
   const { sellerProfileRoutes } = await import(
     "./routes/sellerProfileRoutes.js"
   );
+  const { adminDashboardRoutes } = await import(
+    "./routes/adminDashboardRoutes.js"
+  );
+  const { adminUserRoutes } = await import(
+    "./routes/adminUserRoutes.js"
+  );
+  const { adminProductRoutes } = await import(
+    "./routes/adminProductRoutes.js"
+  );
+  const { adminOrderRoutes } = await import(
+    "./routes/adminOrderRoutes.js"
+  );
+  const { adminPaymentRoutes } = await import(
+    "./routes/adminPaymentRoutes.js"
+  );
+  const { adminReviewRoutes } = await import(
+    "./routes/adminReviewRoutes.js"
+  );
+
+  app.use("/api/admin/reviews", adminReviewRoutes);
+
+  app.use("/api/admin/payments", adminPaymentRoutes);
+
+  app.use("/api/admin/orders", adminOrderRoutes);
+
+  app.use("/api/admin/products", adminProductRoutes);
+  app.use("/api/admin/users", adminUserRoutes);
+
+  app.use("/api/admin", adminDashboardRoutes);
 
   // Seller routes.
   app.use("/api/sellers", sellerProfileRoutes);
