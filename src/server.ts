@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import connectDB from "./config/db.js";
+import path from "node:path";
 
 dotenv.config();
 
@@ -14,6 +15,62 @@ async function startServer() {
     "./middleware/authMiddleware.js"
   );
 
+  const app = express();
+  const PORT = process.env.PORT || 5000;
+
+  // Allow local development and the deployed frontend.
+  const allowedOrigins = [
+    "http://localhost:3000",
+    "https://pixelmart-client-ruby.vercel.app",
+    ...(process.env.CLIENT_URL || "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  ];
+
+  const corsOptions = {
+    origin: (
+      origin: string | undefined,
+      callback: (error: Error | null, allowed?: boolean) => void
+    ) => {
+      // Allow requests without an Origin header, such as server-to-server.
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        console.warn(`CORS blocked origin: ${origin}`);
+        callback(new Error("Origin not allowed by CORS"));
+      }
+    },
+    credentials: true,
+  };
+
+  // IMPORTANT: CORS must be registered before ALL routes.
+  app.use(cors(corsOptions));
+
+  // Request body parsers.
+  // Stripe webhook below receives raw body before JSON parsing.
+  
+
+  // Public uploaded files, if used by existing features.
+  app.use(
+    "/uploads/public",
+    express.static(path.join(process.cwd(), "uploads", "public"))
+  );
+
+  // Better Auth routes.
+  app.all("/api/auth/{*any}", toNodeHandler(auth));
+
+  // Stripe webhook must receive the raw request body.
+  app.use(
+    "/api/stripe/webhook",
+    express.raw({ type: "application/json" }),
+    (await import("./routes/stripeWebhookRoutes.js")).stripeWebhookRoutes
+  );
+
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+
+  // Import application routes.
   const { sellerApplicationRoutes } = await import(
     "./routes/sellerApplicationRoutes.js"
   );
@@ -21,50 +78,32 @@ async function startServer() {
   const { productRoutes } = await import("./routes/productRoutes.js");
   const { reviewRoutes } = await import("./routes/reviewRoutes.js");
   const { orderRoutes } = await import("./routes/orderRoutes.js");
-  const { stripeWebhookRoutes } = await import(
-    "./routes/stripeWebhookRoutes.js"
-  );
-
-  const app = express();
-  const PORT = process.env.PORT || 5000;
-
-  // CORS configuration
-  app.use(
-    cors({
-      origin: (process.env.CLIENT_URL || "http://localhost:3000")
-        .split(",")
-        .map((origin) => origin.trim()),
-      credentials: true,
-    })
-  );
-
-  // Profile routes
   const { profileRoutes } = await import("./routes/profileRoutes.js");
-  app.use("/api/profile", profileRoutes);
 
-  // Better Auth routes
-  app.all("/api/auth/{*any}", toNodeHandler(auth));
-
-  // Stripe webhook must receive the raw request body.
-  // Keep this BEFORE express.json().
-  app.use(
-    "/api/stripe/webhook",
-    express.raw({ type: "application/json" }),
-    stripeWebhookRoutes
+  const { sellerDashboardRoutes } = await import(
+    "./routes/sellerDashboardRoutes.js"
+  );
+  const { sellerProductsRoutes } = await import(
+    "./routes/sellerProductsRoutes.js"
+  );
+  const { sellerProfileRoutes } = await import(
+    "./routes/sellerProfileRoutes.js"
   );
 
-  // Request body parsers
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  // Seller routes.
+  app.use("/api/sellers", sellerProfileRoutes);
+  app.use("/api/seller/products", sellerProductsRoutes);
+  app.use("/api/seller", sellerDashboardRoutes);
 
-  // Application routes
+  // Other application routes.
+  app.use("/api/profile", profileRoutes);
   app.use("/api", sellerApplicationRoutes);
   app.use("/api/home", homeRoutes);
   app.use("/api/products", productRoutes);
   app.use("/api/reviews", reviewRoutes);
   app.use("/api/orders", orderRoutes);
 
-  // Protected route test
+  // Protected route test.
   app.get("/api/test/protected", authenticate, (req, res) => {
     res.json({
       success: true,
@@ -73,7 +112,7 @@ async function startServer() {
     });
   });
 
-  // Admin route test
+  // Admin route test.
   app.get(
     "/api/test/admin",
     authenticate,
@@ -87,7 +126,7 @@ async function startServer() {
     }
   );
 
-  // Seller route test
+  // Seller route test.
   app.get(
     "/api/test/seller",
     authenticate,
@@ -101,7 +140,7 @@ async function startServer() {
     }
   );
 
-  // Buyer route test
+  // Buyer route test.
   app.get(
     "/api/test/buyer",
     authenticate,
@@ -115,12 +154,12 @@ async function startServer() {
     }
   );
 
-  // Root route
+  // Root route.
   app.get("/", (_req, res) => {
     res.send("PixelMart API is running.");
   });
 
-  // Health check
+  // Health check.
   app.get("/api/health", (_req, res) => {
     res.json({
       success: true,
@@ -128,12 +167,13 @@ async function startServer() {
     });
   });
 
-  // Connect database and start server
+  // Connect database and start server.
   try {
     await connectDB();
 
     app.listen(PORT, () => {
       console.log(`PixelMart server is running on port ${PORT}`);
+      console.log("Allowed frontend origins:", allowedOrigins);
     });
   } catch (error) {
     console.error("Failed to start PixelMart server:", error);

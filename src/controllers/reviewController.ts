@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import Review from "../models/Review.js";
+import Order from "../models/Order.js";
 
 interface UserRecord {
   _id: string;
@@ -23,7 +24,9 @@ const getUsersCollection = () => {
 const isBuyer = (req: Request): boolean =>
   req.user?.role?.toLowerCase() === "buyer";
 
-const refreshProductRating = async (productId: string): Promise<void> => {
+const refreshProductRating = async (
+  productId: string
+): Promise<void> => {
   const summary = await Review.aggregate([
     { $match: { productId, status: "published" } },
     {
@@ -76,6 +79,7 @@ export const getMyReviews = async (
     });
   } catch (error) {
     console.error("Get my reviews error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to retrieve your reviews.",
@@ -159,6 +163,7 @@ export const getProductReviews = async (
     });
   } catch (error) {
     console.error("Get product reviews error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to retrieve product reviews.",
@@ -225,32 +230,23 @@ export const createProductReview = async (
       return;
     }
 
-    const OrderModel = mongoose.models.Order as
-      | mongoose.Model<any>
-      | undefined;
-
-    if (!OrderModel) {
-      res.status(409).json({
-        success: false,
-        message: "The order system is not available.",
-      });
-      return;
-    }
-
-    const completedOrder = await OrderModel.findOne({
+    // Verify that the Buyer has successfully paid for this product.
+    const completedOrder = await Order.findOne({
       buyerId: req.user.id,
-      status: "completed",
+      paymentStatus: "paid",
       "items.productId": productId,
     }).select("_id");
 
     if (!completedOrder) {
       res.status(403).json({
         success: false,
-        message: "You can only review products you have purchased successfully.",
+        message:
+          "You can only review products you have purchased successfully.",
       });
       return;
     }
 
+    // Prevent duplicate reviews for the same product.
     const existingReview = await Review.findOne({
       productId,
       userId: req.user.id,
@@ -281,6 +277,7 @@ export const createProductReview = async (
     });
   } catch (error) {
     console.error("Create product review error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to submit your review.",
@@ -349,8 +346,8 @@ export const updateMyReview = async (
 
     review.rating = rating;
     review.comment = comment;
-    await review.save();
 
+    await review.save();
     await refreshProductRating(review.productId);
 
     res.status(200).json({
@@ -360,6 +357,7 @@ export const updateMyReview = async (
     });
   } catch (error) {
     console.error("Update review error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to update your review.",
@@ -418,6 +416,7 @@ export const deleteMyReview = async (
     });
   } catch (error) {
     console.error("Delete review error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to delete your review.",
