@@ -1,4 +1,4 @@
-import dotenv from "dotenv";
+﻿import dotenv from "dotenv";
 import connectDB from "./config/db.js";
 import path from "node:path";
 
@@ -64,7 +64,7 @@ async function startServer() {
   app.use(
     "/api/stripe/webhook",
     express.raw({ type: "application/json" }),
-    (await import("./routes/stripeWebhookRoutes.js")).stripeWebhookRoutes
+    (await import("./module/order/stripeWebhookRoutes.js")).stripeWebhookRoutes
   );
 
   app.use(express.json());
@@ -72,40 +72,40 @@ async function startServer() {
 
   // Import application routes.
   const { sellerApplicationRoutes } = await import(
-    "./routes/sellerApplicationRoutes.js"
+    "./module/seller/sellerApplicationRoutes.js"
   );
-  const { homeRoutes } = await import("./routes/homeRoutes.js");
-  const { productRoutes } = await import("./routes/productRoutes.js");
-  const { reviewRoutes } = await import("./routes/reviewRoutes.js");
-  const { orderRoutes } = await import("./routes/orderRoutes.js");
-  const { profileRoutes } = await import("./routes/profileRoutes.js");
+  const { homeRoutes } = await import("./module/home/homeRoutes.js");
+  const { productRoutes } = await import("./module/product/productRoutes.js");
+  const { reviewRoutes } = await import("./module/review/reviewRoutes.js");
+  const { orderRoutes } = await import("./module/order/orderRoutes.js");
+  const { profileRoutes } = await import("./module/user/profileRoutes.js");
 
   const { sellerDashboardRoutes } = await import(
-    "./routes/sellerDashboardRoutes.js"
+    "./module/seller/sellerDashboardRoutes.js"
   );
   const { sellerProductsRoutes } = await import(
-    "./routes/sellerProductsRoutes.js"
+    "./module/seller/sellerProductsRoutes.js"
   );
   const { sellerProfileRoutes } = await import(
-    "./routes/sellerProfileRoutes.js"
+    "./module/seller/sellerProfileRoutes.js"
   );
   const { adminDashboardRoutes } = await import(
-    "./routes/adminDashboardRoutes.js"
+    "./module/admin/adminDashboardRoutes.js"
   );
   const { adminUserRoutes } = await import(
-    "./routes/adminUserRoutes.js"
+    "./module/user/adminUserRoutes.js"
   );
   const { adminProductRoutes } = await import(
-    "./routes/adminProductRoutes.js"
+    "./module/product/adminProductRoutes.js"
   );
   const { adminOrderRoutes } = await import(
-    "./routes/adminOrderRoutes.js"
+    "./module/order/adminOrderRoutes.js"
   );
   const { adminPaymentRoutes } = await import(
-    "./routes/adminPaymentRoutes.js"
+    "./module/order/adminPaymentRoutes.js"
   );
   const { adminReviewRoutes } = await import(
-    "./routes/adminReviewRoutes.js"
+    "./module/review/adminReviewRoutes.js"
   );
 
   app.use("/api/admin/reviews", adminReviewRoutes);
