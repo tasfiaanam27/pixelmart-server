@@ -76,6 +76,7 @@ async function startServer() {
   );
   const { homeRoutes } = await import("./module/home/homeRoutes.js");
   const { productRoutes } = await import("./module/product/productRoutes.js");
+  const { aiRoutes } = await import("./module/ai/aiRoutes.js");
   const { reviewRoutes } = await import("./module/review/reviewRoutes.js");
   const { orderRoutes } = await import("./module/order/orderRoutes.js");
   const { profileRoutes } = await import("./module/user/profileRoutes.js");
@@ -129,6 +130,7 @@ async function startServer() {
   app.use("/api", sellerApplicationRoutes);
   app.use("/api/home", homeRoutes);
   app.use("/api/products", productRoutes);
+  app.use("/api/ai", aiRoutes);
   app.use("/api/reviews", reviewRoutes);
   app.use("/api/orders", orderRoutes);
 
